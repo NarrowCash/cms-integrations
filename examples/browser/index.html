@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CastingOS CMS widget demo</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="demo.mjs"></script>
+</head>
+<body>
+    <main>
+        <h1>CastingOS CMS widget demo</h1>
+        <div class="layout">
+            <form id="settings">
+                <label for="player-url">Player URL</label>
+                <input id="player-url" type="url" value="https://player.castingads.com" required>
+                <label for="screen-token">Test screen token</label>
+                <input id="screen-token" type="password" autocomplete="off" spellcheck="false">
+                <label class="checkbox"><input id="use-cache" type="checkbox"> Use the media cache</label>
+                <div class="actions">
+                    <button id="play" type="submit">Play ad break</button>
+                    <button id="ping" type="button">Network check</button>
+                    <button id="prefetch" type="button" disabled>Prefetch assets</button>
+                </div>
+            </form>
+            <section class="preview" aria-label="Playback preview">
+                <div id="stage" class="stage">
+                    <div class="slide"><p>CMS playlist</p><h2>Welcome</h2></div>
+                </div>
+                <p id="status" role="status">Enter a test screen token to request an ad break.</p>
+            </section>
+        </div>
+        <section aria-labelledby="diagnostics-heading">
+            <h2 id="diagnostics-heading">Diagnostics</h2>
+            <ol id="diagnostics" role="log"></ol>
+        </section>
+    </main>
+</body>
+</html>
