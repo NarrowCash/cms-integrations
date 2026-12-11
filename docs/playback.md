@@ -28,7 +28,8 @@ playNextPlaylistItem(); // Replace with the equivalent call in your CMS.
 | Result | What it means for the CMS |
 | --- | --- |
 | `completed` | At least one ad completed. Continue the CMS playlist. |
-| `no-ad` | The Player returned no ad or fallback-only content. Continue the CMS playlist. |
+| `fallback` | Fallback content played without an ad. Continue the CMS playlist. |
+| `no-ad` | The Player returned no playable content. Continue the CMS playlist. |
 | `rate-limited` | Continue the CMS playlist. Wait at least `retryAfterSeconds` before requesting another ad. |
 | `failed` | The request or playback failed. Continue the CMS playlist. |
 
@@ -41,26 +42,30 @@ When the CMS reaches an ad slot:
     request ad-deliveries with a timeout and the screen token
     if rate-limited:
         remember Retry-After and return control to the CMS
-    if the request fails, times out, or contains no ad:
+    if the request fails, times out, or returns no content:
         return control to the CMS
-    for each playable ad in the returned block:
+    if the response is fallback-only:
+        play the returned fallback within its duration and the slot deadline
+    otherwise, for each playable ad in the returned block:
         skip the delivery if its usableUntil deadline has passed
         find its media in cache when enabled
         otherwise load assetUrl directly
         report start and progress during playback
         report completion at the end, or report error and try the next ad
-    return control to the CMS when the block or slot ends
+    after the last ad or a short fallback video, show the filler if both filler fields are present
+    use fillerAssetLengthMs within the remaining slot deadline
+    return control to the CMS when playback or the slot ends
 ```
 
 Use a bounded request, media startup time and slot duration. The browser example gives API requests five seconds and media six seconds to start, within the `timeSlotMs` returned by the Player. It reports video completion when the video ends and image completion when the configured display duration elapses.
 
 ## Display settings
 
-When `hideAfterEnd` is true, hide the ad view after the last ad and hand control back to the CMS. Leave any remaining slot time to the CMS, even when `showFallbackInRemainingTime` is true. When `hideAfterEnd` is false, the widget can fill the remaining slot time with the Player-provided fallback if `showFallbackInRemainingTime` is true and fallback media is available. Send playback events only for ads with an `adDeliveryId`.
+When `hideAfterEnd` is true, hide the ad view after playback and hand control back to the CMS. The Player decides whether filling is allowed and whether enough time remains. If the response contains both `fillerAssetUrl` and `fillerAssetLengthMs`, show the image for that duration within the slot deadline. Send playback events only for ads with an `adDeliveryId`.
 
 When `transparentBackground` is true and your player supports compositing, render the ad view with a transparent background so that the CMS layout can show through. When false, use a black background. If you embed the widget in an iframe, the embedded page and its player surface must both allow transparency.
 
-The browser demo always hands control back to its local playlist after the ad break. It uses an opaque preview and leaves transparent rendering and filling the remainder of a slot with Player-provided fallback to the host integration.
+The browser demo hands control back to its local playlist after playback, including any filler. Its preview is opaque. A host integration can implement transparent rendering.
 
 ## Choose a media source
 
@@ -81,4 +86,4 @@ The example stores media in the browser's Cache Storage, available in a secure c
 - **Prefetch fails.** Keep the ad request and direct playback available.
 - **A media item fails.** Report event `5` and try the next item within the current slot. The browser example retries the source URL first if cached media failed before starting.
 - **Telemetry fails.** Keep playing. The example sends events and diagnostics in the background.
-- **Fallback-only response.** The browser demo yields to its local CMS playlist. If you choose to play the Player-provided fallback in your integration, handle it as fallback content and send no proof of play for it.
+- **Fallback or filler fails.** Return control to the CMS playlist. Fallback and filler have no ad delivery ID and generate no playback events.

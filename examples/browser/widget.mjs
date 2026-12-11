@@ -142,13 +142,34 @@ export function createWidget({ playerUrl, screenToken, stage, useCache = false, 
             return { reason: "failed", detail: error.message };
         }
 
-        if (block?.response === 20 || block?.response === 30) return { reason: "no-ad" };
-        if (block?.response !== 10 || !Array.isArray(block.ads)) {
+        if (block?.response === 30) return { reason: "no-ad" };
+        if (block?.response !== 20 && (block?.response !== 10 || !Array.isArray(block.ads))) {
             return { reason: "failed", detail: "Unexpected ad delivery response." };
         }
 
         const slotMs = Number(block.timeSlotMs);
         const deadline = performance.now() + (Number.isFinite(slotMs) && slotMs > 0 ? slotMs : 15000);
+        async function playFiller() {
+            if (performance.now() >= deadline) return;
+            if (block.hideAfterEnd || !block.fillerAssetUrl || !(block.fillerAssetLengthMs > 0)) return;
+            const played = await playMedia(stage, { assetType: IMAGE, lengthMs: block.fillerAssetLengthMs },
+                block.fillerAssetUrl, deadline);
+            if (!played) onDiagnostic("The filler image could not be displayed.");
+        }
+
+        if (block.response === 20) {
+            if (!block.fallbackAssetUrl || ![IMAGE, VIDEO].includes(block.fallbackAssetType)) return { reason: "no-ad" };
+            const fallbackDeadline = block.fallbackAssetLengthMs > 0
+                ? Math.min(deadline, performance.now() + block.fallbackAssetLengthMs)
+                : deadline;
+            const finished = await playMedia(stage,
+                { assetType: block.fallbackAssetType, lengthMs: block.fallbackAssetLengthMs },
+                block.fallbackAssetUrl, fallbackDeadline);
+            if (!finished) return { reason: "failed", detail: "The fallback could not be played." };
+            if (block.fallbackAssetType === VIDEO) await playFiller();
+            return { reason: "fallback" };
+        }
+
         let played = 0;
         for (const item of block.ads) {
             if (performance.now() >= deadline) break;
@@ -184,6 +205,7 @@ export function createWidget({ playerUrl, screenToken, stage, useCache = false, 
             }
         }
 
+        if (played) await playFiller();
         return played ? { reason: "completed", played } : { reason: "failed", detail: "No ad could be played." };
     }
 
@@ -220,7 +242,7 @@ function playMedia(stage, item, source, deadline, emit) {
             finished = true;
             listeners.abort();
             timers.forEach(clearTimeout);
-            if (completed) emit(EVENT.completed);
+            if (completed) emit?.(EVENT.completed);
             if (video) {
                 media.pause();
                 media.removeAttribute("src");
@@ -234,12 +256,12 @@ function playMedia(stage, item, source, deadline, emit) {
             if (started) return;
             started = true;
             clearTimeout(startupTimer);
-            emit(EVENT.started);
+            emit?.(EVENT.started);
         }
 
         function progress(ratio) {
             for (const [threshold, event] of QUARTILES) {
-                if (ratio >= threshold) emit(event);
+                if (ratio >= threshold) emit?.(event);
             }
         }
 
@@ -262,16 +284,19 @@ function playMedia(stage, item, source, deadline, emit) {
             media.alt = "";
             listen("load", () => {
                 start();
-                const duration = Number(item.lengthMs) > 0 ? Number(item.lengthMs) : 5000;
-                for (const [ratio, event] of QUARTILES) {
-                    timers.push(setTimeout(() => emit(event), duration * ratio));
+                const requestedDuration = Number(item.lengthMs) > 0 ? Number(item.lengthMs) : 5000;
+                const duration = emit ? requestedDuration : Math.min(requestedDuration, Math.max(0, deadline - performance.now()));
+                if (emit) {
+                    for (const [ratio, event] of QUARTILES) {
+                        timers.push(setTimeout(() => emit(event), duration * ratio));
+                    }
                 }
                 timers.push(setTimeout(() => finish(true), duration));
             });
         }
 
         startupTimer = setTimeout(() => finish(false), Math.min(6000, remainingMs));
-        timers.push(startupTimer, setTimeout(() => finish(false), remainingMs + 100));
+        timers.push(startupTimer, setTimeout(() => finish(!emit && started), remainingMs + (emit ? 100 : 0)));
         stage.replaceChildren(media);
         media.src = source;
         if (video) media.play().catch(() => finish(false));

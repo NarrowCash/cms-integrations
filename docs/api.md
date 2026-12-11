@@ -41,7 +41,9 @@ The ad-delivery response includes the playback state, slot duration, display set
   "showFallbackInRemainingTime": true,
   "fallbackAssetUrl": "https://media.example.com/fallback.jpg",
   "fallbackAssetType": 1,
-  "fallbackAssetLengthMs": 5000,
+  "fallbackAssetLengthMs": 15000,
+  "fillerAssetUrl": "https://media.example.com/filler.jpg",
+  "fillerAssetLengthMs": 5000,
   "ads": [
     {
       "adDeliveryId": "example-delivery-id",
@@ -57,13 +59,14 @@ The ad-delivery response includes the playback state, slot duration, display set
 ```
 
 - `response: 10` means ads are available. Play the items in `ads` in the returned order.
-- `response: 20` means fallback-only. A fallback can be described by `fallbackAssetUrl`, `fallbackAssetType` and `fallbackAssetLengthMs`.
+- `response: 20` means fallback-only. Play `fallbackAssetUrl` using `fallbackAssetType` and `fallbackAssetLengthMs`. The server chooses one fallback for the screen orientation.
 - `response: 30` means there is nothing to play. The CMS can advance immediately.
 - `assetType` is `1` for an image and `2` for a video. Use `lengthMs` as the image display duration. Use the media element's playback position for video progress.
 - `assetId` is optional in both responses. Use it to find cached media and check the source URL against the cached version. `adDeliveryId` identifies a specific authorized playback and belongs in playback events.
 - Skip a delivery if its UTC `usableUntil` deadline has passed, even if the media is already cached. `leaseExpiry` is the provider's lease expiry time. Request a fresh delivery at the next ad opportunity.
 - `width` and `height` give the configured screen dimensions in pixels.
-- When `hideAfterEnd` is true, hide the ad view after the last ad and return control to the CMS. This takes precedence over `showFallbackInRemainingTime`, which allows the widget to use fallback content for the rest of the slot.
+- When `hideAfterEnd` is true, hide the ad view after playback and return control to the CMS. `showFallbackInRemainingTime` describes whether the screen allows filling.
+- When both `fillerAssetUrl` and `fillerAssetLengthMs` are present, display that image after the ads or after a short fallback video. The server sends both fields only when filling is allowed, an image is available and at least five seconds remain. Use the supplied duration within the slot deadline. The server can use a configured filler, a fallback image or the ScreenShare default image.
 - `transparentBackground` asks the widget to use a transparent background so CMS content behind it stays visible. When false, use a black background.
 
 ## Playback events
@@ -79,7 +82,7 @@ Send `{ "adDeliveryId": "YOUR_DELIVERY_ID", "event": 1 }` when the media starts,
 | Completed | `0` |
 | Playback error | `5` |
 
-Always send the numeric `event` explicitly. When omitted, the API interprets it as completed. Report events when the corresponding milestone occurs and skip reporting for fallback or ordinary CMS content.
+Always send the numeric `event` explicitly. When omitted, the API interprets it as completed. Report events when the corresponding milestone occurs and skip reporting for fallback, filler and ordinary CMS content.
 
 For logs, send a numeric `severity` of `0` (info), `1` (warning), or `2` (error), along with a `message` and an ISO 8601 `timeStamp`. `stackTrace` is optional. The API records the source as Player client automatically. Keep tokens and other credentials out of messages.
 
